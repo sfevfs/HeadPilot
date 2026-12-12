@@ -1,6 +1,6 @@
 # HeadPilot 头控鼠标
 
-HeadPilot 是 Windows x64 上的 AirPods 头部姿态鼠标。它用左右转头、抬头低头和侧倾来移动光标或触发手势。此版本增强了控制台的雷达动效：双向光弧、扫光和拖尾、信号回波与锁定准星。
+HeadPilot 是 Windows x64 上的 AirPods 头部姿态鼠标。它用左右转头、抬头低头和侧倾来移动光标或触发手势。
 
 ![HeadPilot：转头即是鼠标](docs/hero.webp)
 
