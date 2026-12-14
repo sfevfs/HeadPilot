@@ -7,6 +7,11 @@ using System.Drawing;
 namespace HeadPilot {
 public enum Binding { None, Left, Right, Double, Middle, Drag, Scroll, Pause }
 public class Options {
+    // Source 0 = head, 1 = gaze, 2 = gaze-assisted head.
+    public int Steady=1;
+    public int Source=0, Camera=0, Fine=30, EyeMs=1100, EyeAction=0, Zoom=4, WinkMs=320;
+    public bool Wink, EdgeScroll, Snap, SwapWink;
+    public Options TrialCopy(){var v=(Options)MemberwiseClone();v.EyeAction=1;v.Snap=false;v.EdgeScroll=false;return v;}
     public int Mode=0, SpeedX=100, SpeedY=100, Smooth=42, Dead=14, Accel=40, Wheel=100;
     public bool ReverseX, ReverseY, ReverseRoll, Protect=true, Takeover=true, Keys, Drift=true, Gestures=true;
     public int Threshold=9, Hold=580, Pair=410, DwellTime=950, NodAngle=9;
@@ -18,13 +23,16 @@ public class Options {
     public string Device="";
     public bool Calibrated;
     public double West=16, East=16, North=10, South=10;
-    public static string Home { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HeadPilot"); } }
+    public static string Home { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HeadPilot21"); } }
     static readonly XmlSerializer xml=new XmlSerializer(typeof(Options));
     public static Options Load() {
         try {
-            using (var file=XmlReader.Create(Path.Combine(Home,"settings.xml"), new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,MaxCharactersInDocument=50000})) {
+            var path=Path.Combine(Home,"settings.xml");
+            bool import=!File.Exists(path);
+            if(import)path=Path.Combine(Path.GetDirectoryName(Home),"HeadPilot2","settings.xml");
+            using (var file=XmlReader.Create(path, new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,MaxCharactersInDocument=50000})) {
                 Options o=(Options)xml.Deserialize(file);
-                o.Check();
+                o.Check();if(import)o.Output=0;
                 return o;
             }
         } catch { return new Options(); }
@@ -32,6 +40,7 @@ public class Options {
     static int Clip(int x,int lo,int hi) {return Math.Max(lo,Math.Min(x,hi));}
     static double Range(double x) {return x>=3 && x<=55?x:14;}
     void Check() {
+        Steady=Clip(Steady,0,2);Source=Clip(Source,0,2);Camera=Clip(Camera,0,4);Fine=Clip(Fine,15,70);EyeMs=Clip(EyeMs,700,2000);EyeAction=Clip(EyeAction,0,3);Zoom=Clip(Zoom,2,6);WinkMs=Clip(WinkMs,200,650);
         Mode=Clip(Mode,0,2);SpeedX=Clip(SpeedX,20,240);SpeedY=Clip(SpeedY,20,240);
         Smooth=Clip(Smooth,0,100);Dead=Clip(Dead,0,60); Accel=Clip(Accel,0,100); Wheel=Clip(Wheel,20,250);
         Threshold=Clip(Threshold,5,22);Hold=Clip(Hold,300,1200);Pair=Clip(Pair,220,720);
@@ -221,6 +230,9 @@ public sealed class Controller {
         if(Holding || !p.Valid || bounds.Width<2 || bounds.Height<2)return;
         rect=bounds; X=Bound(x,rect.Left,rect.Right-1);Y=Bound(y,rect.Top,rect.Bottom-1);
         Zero=p;last=t; f=prior=new Pose();px=py=offsetX=offsetY=0; restSet=false;
+        // On a combined start the existing desktop pointer is the anchor.
+        // Moving to the absolute centre is not a deliberate head movement.
+        if(o.Mode==1 && o.Source==2){offsetX=X-AbsX(0);offsetY=Y-AbsY(0);}
         ForgetAim();Remember(f,t);
         Last="";EventTime=0;side=0;pendingUntil=0;requireNeutral=false;cooldown=t+220;
         hoverLocked=false; Anchor(t); State="跟随中"; Active=true;
@@ -280,7 +292,11 @@ public sealed class Controller {
         State="悬停识别";Progress=Bound((t-hoverAt)/(double)o.DwellTime,0,1);
         if(Progress>=1)Run(o.Dwell,t);
     }
+    // Called only by normal pointing. Gesture locks and mouse-down bypass vision.
+    public delegate void Assist(double x,double y,ref double nextX,ref double nextY,Rectangle area,long now);
+    public Assist Guide {get;set;}
     void Motion(double dt) {
+        double fromX=X,fromY=Y;
         double x=f.Y*(o.ReverseX?-1:1), y=-f.P*(o.ReverseY?-1:1);
         double rx=(f.Y<0?o.West:o.East),ry=(f.P>0?o.North:o.South);
         double kx=(rect.Width-1)*.5*o.SpeedX/100.0,ky=(rect.Height-1)*.5*o.SpeedY/100.0;
@@ -297,8 +313,9 @@ public sealed class Controller {
             // Gradually recover absolute mapping with intentional movement only.
             // During a drag the offset is constant, avoiding a jump on mouse-down.
             if(!Holding){
-                offsetX=Remove(offsetX,.4*Math.Abs(AbsX(px)-AbsX(oldx)));
-                offsetY=Remove(offsetY,.4*Math.Abs(AbsY(py)-AbsY(oldy)));
+                double recovery=Guide==null?.40:.15;
+                offsetX=Remove(offsetX,recovery*Math.Abs(AbsX(px)-AbsX(oldx)));
+                offsetY=Remove(offsetY,recovery*Math.Abs(AbsY(py)-AbsY(oldy)));
             }
             X=AbsX(px)+offsetX;Y=AbsY(py)+offsetY;
         } else {
@@ -307,6 +324,11 @@ public sealed class Controller {
                 vy=Bound(Remove(y,dz)/Math.Max(2,ry-dz),-1.5,1.5);
             X+=vx*(1+Math.Abs(vx)*o.Accel*.02)*kx*dt*1.4;
             Y+=vy*(1+Math.Abs(vy)*o.Accel*.02)*ky*dt*1.4;
+        }
+        if(Guide!=null&&!Holding&&!Scrolling&&!Aiming&&side==0&&!requireNeutral&&pendingUntil==0){
+            double rawX=X,rawY=Y;
+            Guide(fromX,fromY,ref X,ref Y,rect,last);
+            if(o.Mode==1){offsetX+=X-rawX;offsetY+=Y-rawY;}
         }
         X=Bound(X,rect.Left,rect.Right-1);Y=Bound(Y,rect.Top,rect.Bottom-1);
         Place();
@@ -415,7 +437,7 @@ public sealed class Controller {
         if(Nod(t,dt)){Anchor(t);return;}
         Motion(dt);
         if(Active && o.AimLock && !keyDrag)Remember(v,t);
-        if(Active)Dwell(t);
+        if(Active && o.Source!=2)Dwell(t);
     }
 }
 }

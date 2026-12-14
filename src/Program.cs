@@ -19,14 +19,13 @@ static class Program {
     [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
     static void Raise(){
         using(var self=Process.GetCurrentProcess())
-            foreach(var other in Process.GetProcessesByName("HeadPilot"))
+            foreach(var other in Process.GetProcessesByName("HeadPilot21"))
                 using(other) if(other.Id!=self.Id && other.SessionId==self.SessionId && other.MainWindowHandle!=IntPtr.Zero){
                     ShowWindowAsync(other.MainWindowHandle,9);SetForegroundWindow(other.MainWindowHandle);break;
                 }
     }
     [STAThread]
     static int Main(string[] args){
-        if(args.Length==1 && args[0]=="--radar-preview")return RadarPreview.Run();
         Desktop desk=null;
         bool test=args.Length==2 && new[]{"--self-test","--render","--probe","--ui-test","--frame-test"}.Contains(args[0]);
         try{
@@ -53,7 +52,7 @@ static class Program {
                 return 0;
             }
             bool created;
-            using(var mutex=new Mutex(true,@"Local\HeadPilot.SingleDesktop.1",out created)){
+            using(var mutex=new Mutex(true,@"Local\HeadPilot.SingleDesktop.21",out created)){
                 if(!created){Raise();return 0;}
                 var app=new Application();
                 desk=new Desktop(false);
@@ -119,7 +118,7 @@ partial class Desktop {
     }
     public string UITest(){
         var sb=new StringBuilder();
-        for(int i=0;i<5;i++){
+        for(int i=0;i<6;i++){
             var nav=Find<StackPanel>("Nav");
             ((Button)nav.Children[i]).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
             if(current!=i)throw new Exception("navigation");
@@ -158,10 +157,24 @@ partial class Desktop {
         if(pad.X<=800 || pad.Y>=450)throw new Exception("virtual motion");
         EndPractice();live=new Live();Page(0);
         if(toggle.IsEnabled || calButton.IsEnabled || zeroButton.IsEnabled)throw new Exception("missing sensor");
-        return sb.AppendLine("Virtual cursor and disconnected safeguards OK").ToString();
+        sb.AppendLine("Virtual cursor and disconnected safeguards OK");
+        Page(5);
+        foreach(int index in new[]{1,2,0}) {
+            var b=Logical<Button>(page).First(item=>System.Windows.Automation.AutomationProperties.GetName(item)==sourceNames[index]);
+            b.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            if(o.Source!=index||current!=5||IsBusy||CameraOn||sensor!=null||trialButton.IsEnabled||cameraButton.IsEnabled!=(index!=0))
+                throw new Exception("source transition or hardware gate");
+        }
+        ChangeSource(1);Page(0);
+        if(cameraButton==null||quickButton.IsEnabled||!cameraButton.IsEnabled||toggle.IsEnabled)throw new Exception("eye-only gating");
+        ChangeSource(2);
+        if(scope==null||cameraButton==null||toggle.IsEnabled)throw new Exception("combined sensors");
+        ChangeSource(0);
+        if(eyeView!=null||CameraOn||cameraButton!=null||toggle.IsEnabled)throw new Exception("head-only camera isolation");
+        return sb.AppendLine("Three source switches, laboratory and camera-off gating OK").ToString();
     }
 }
-class Tests:ITarget {
+partial class Tests:ITarget {
     readonly List<InputEvent> events=new List<InputEvent>();
     public bool Move(int x,int y){return true;}
     public bool Send(InputEvent e){events.Add(e);return true;}
@@ -273,6 +286,6 @@ class Tests:ITarget {
         Start(new Options{AimLock=false});F(180,2,0,3);
         Verify(!c.Aiming && c.X>1000,"opt out of early aim lock");
     }
-    public static string Check(){var t=new Tests();t.Run();return t.report.AppendLine(t.n+" checks passed").ToString();}
+    public static string Check(){var t=new Tests();t.Run();t.RunStation();return t.report.AppendLine(t.n+" checks passed").ToString();}
 }
 }

@@ -1,0 +1,1 @@
+This directory holds the native vision runtime. Use the matching Windows release to obtain the MediaPipe DLLs and model before running gaze tracking.

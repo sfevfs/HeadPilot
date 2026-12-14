@@ -9,9 +9,11 @@ using System.Windows.Automation;
 namespace HeadPilot {
 partial class Desktop {
     bool compact,folded;
-    static readonly string[] navColor={"#147BFA","#5C63ED","#FF9425","#0DB77F","#747D8B"};
+    static readonly string[] navColor={"#147BFA","#5C63ED","#FF9425","#0DB77F","#747D8B","#088CA6"};
     static readonly Geometry play=Geometry.Parse("M1,1 Q1,-.2 2,.4 L11,6 Q12,7 11,8 L2,13.6 Q1,14.2 1,13 Z");
     static readonly Geometry pause=Geometry.Parse("M0,1 Q0,0 1,0 H3 Q4,0 4,1 V12 Q4,13 3,13 H1 Q0,13 0,12 Z M7,1 Q7,0 8,0 H10 Q11,0 11,1 V12 Q11,13 10,13 H8 Q7,13 7,12 Z");
+    const string eyeIcon="M1,12 Q12,-5 23,12 Q12,29 1,12 Z M8,12 A4,4 0 1 0 16,12 A4,4 0 1 0 8,12";
+    const string fuseIcon="M2,12 A7,7 0 1 0 16,12 A7,7 0 1 0 2,12 M8,12 A7,7 0 1 0 22,12 A7,7 0 1 0 8,12";
     const string cross="M12,1 V5 M12,19 V23 M1,12 H5 M19,12 H23 M12,3 A9,9 0 1 0 12.01,3 Z M12,9 A3,3 0 1 0 12.01,9 Z";
     const string wave="M1,11 V13 M5,7 V17 M9,2 V22 M13,6 V18 M17,4 V20 M21,9 V15";
     const string hand="M7,13 V6 A1.7,1.7 0 0 1 10.4,6 L10.4,11 M10.4,6 V3 A1.7,1.7 0 0 1 13.8,3 V11 M13.8,6 A1.7,1.7 0 0 1 17.2,6 V12 M17.2,8 A1.7,1.7 0 0 1 20.6,8 V15 C20.6,25 10,25 7,21 L1.5,14 Q1,10 5,13 L7,15 V11";
@@ -23,7 +25,7 @@ partial class Desktop {
     const string ear="M5,13 A5,5 0 1 1 10,8 V19 Q10,22 7,22 H5 Z M19,13 A5,5 0 1 0 14,8 V19 Q14,22 17,22 H19 Z";
     static readonly string[] icons={
         "M5,3 H8 Q10,3 10,5 V8 Q10,10 8,10 H5 Q3,10 3,8 V5 Q3,3 5,3 Z M16,3 H19 Q21,3 21,5 V8 Q21,10 19,10 H16 Q14,10 14,8 V5 Q14,3 16,3 Z M5,14 H8 Q10,14 10,16 V19 Q10,21 8,21 H5 Q3,21 3,19 V16 Q3,14 5,14 Z M16,14 H19 Q21,14 21,16 V19 Q21,21 19,21 H16 Q14,21 14,19 V16 Q14,14 16,14 Z",
-        pointer,hand,cross,slider};
+        pointer,hand,cross,slider,eyeIcon};
     static readonly string[] gestures={
         "M1,12 H23 M7,6 L1,12 L7,18 M17,6 L23,12 L17,18",
         "M12,1 V23 M6,7 L12,1 L18,7 M6,17 L12,23 L18,17",
@@ -45,7 +47,7 @@ partial class Desktop {
     void Chrome(){
         Find<Grid>("Aurora").Children.Add(new Aurora());
         var quick=Find<Button>("TryNow");
-        quick.Click+=delegate{Page(3);};
+        quick.Click+=delegate{if(o.Source==0)Page(3);else StartTrial();};
         Find<Button>("CloseWin").Click+=delegate{win.Close();};
         Find<Button>("MinWin").Click+=delegate{win.WindowState=WindowState.Minimized;};
         Find<Button>("MaxWin").Click+=delegate{win.WindowState=win.WindowState==WindowState.Maximized?WindowState.Normal:WindowState.Maximized;};
@@ -58,7 +60,7 @@ partial class Desktop {
                 CaptionHeight=54,ResizeBorderThickness=new Thickness(6),GlassFrameThickness=new Thickness(0),
                 CornerRadius=new CornerRadius(11),UseAeroCaptionButtons=false});
             foreach(string n in new[]{"Lights","TryNow","Toggle","Fold"})WindowChrome.SetIsHitTestVisibleInChrome(Find<FrameworkElement>(n),true);
-            win.SizeChanged+=delegate{Fit(win.ActualWidth);AdjustHeight(win.ActualHeight);};
+            win.SizeChanged+=delegate{Fit(win.ActualWidth);AdjustHeight(win.ActualHeight);Find<Border>("DeviceTile").Visibility=compact||win.ActualHeight<570?Visibility.Collapsed:Visibility.Visible;};
             win.StateChanged+=delegate{
                 Find<Grid>("Surface").Margin=new Thickness(win.WindowState==WindowState.Maximized?7:0);
             };

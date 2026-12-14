@@ -1,39 +1,33 @@
-# HeadPilot 头控鼠标
+# HeadPilot 2.1 · 眼动与头控
 
-HeadPilot 是 Windows x64 上的 AirPods 头部姿态鼠标。它用左右转头、抬头低头和侧倾来移动光标或触发手势。
+HeadPilot 是 Windows x64 上的免手鼠标工具。可以用摄像头估计屏幕注视点，也可以用兼容 AirPods 的头部姿态移动光标；两种信号可以协同工作。
 
-![HeadPilot：转头即是鼠标](docs/hero.webp)
+[下载 Windows x64 运行包](https://github.com/sfevfs/HeadPilot/releases/tag/v2.1.0) · [中文使用说明](docs/guide-2.1.md) · [改动与验证](docs/validation-2.1.md)
 
-[下载 Windows x64 运行包](https://github.com/sfevfs/HeadPilot/releases/latest) · [中文使用说明](docs/使用说明.md)
+![HeadPilot 2.1 控制台：耳机头控、独立眼控和眼耳协同](docs/headpilot-2.1.png)
 
-## 界面展示
+## 上手
 
-![实时姿态、手势映射、校准与练习](docs/feature-tour.webp)
+1. 解压运行包并打开 **HeadPilot21.exe**；保留同目录的 DLL 和 `vision/` 文件夹。
+2. **只用摄像头**：选「独立眼控」，点击「打开并校准」，跟随 16 个目标。再次使用时可尝试「个人模型 · 3 点纠偏」；用「精度测试」检查自己的效果。
+3. **使用兼容 AirPods**：选「耳机头控」或「眼耳协同」。这两种模式需要已正常运行的 [PodMotion](https://github.com/BourbonJin/PodMotion) 后台和兼容蓝牙适配器；本包不会安装或修改蓝牙驱动。
+4. 用 **F8** 开始或暂停鼠标控制。独立眼控默认只移动，点击方式需要手动选择。
 
-截图来自 HeadPilot 程序的离线渲染，耳机状态和数值是模拟数据。
-
-| 实时姿态 | 手势映射 | 校准与练习 |
-| --- | --- | --- |
-| [查看原图](docs/radar-demo.png) | [查看原图](docs/gesture-mapping.png) | [查看原图](docs/practice-demo.png) |
-
-## 下载和运行
-
-1. 解压 Windows x64 运行包，保留 **HeadPilot.exe** 和 **HeadPilot.Sensor.dll** 在同一目录。
-2. 只想看动画，双击 **Preview-Radar.cmd**。它使用模拟信号，不连接耳机，不控制桌面。
-3. 想用耳机头控，需要 Windows x64、兼容的 AirPods、受支持的蓝牙适配器，以及已兼容配置并正常运行的 [PodMotion](https://github.com/BourbonJin/PodMotion) 后台。**本包不安装蓝牙驱动，也不保证各适配器均可用。**
-4. 打开 **HeadPilot.exe**。程序启动后仅采样；建议先在练习页体验，再用 **F8** 开启或暂停真实鼠标控制。
-
-更多设置和校准步骤见 [中文使用说明](docs/使用说明.md)。截图是模拟数据，不是耳机兼容性测试。
+相机和鼠标控制启动时默认关闭。相机画面在本地处理，不保存相机画面；可选个人校准数据保存在本机，不包含在下载包中。
 
 ## 从源码构建
 
-在 Windows x64 上准备 .NET Framework 4.8 和 x64 UCRT 版 LLVM-MinGW（支持 C++20）。把示例命令里的编译器路径换成你的实际路径：
+需要 Windows x64、.NET Framework 4.8 和支持 C++20 的 LLVM-MinGW x64 UCRT。运行包包含眼控所需的运行库和模型；使用源码构建时，从对应运行包保留 `vision/` 的依赖，并保留许可证和声明。
 
-    .\src\build.ps1 -Compiler 'C:\path\to\llvm-mingw\bin\clang++.exe'
-    .\src\check.ps1 -Compiler 'C:\path\to\llvm-mingw\bin\clang++.exe'
+```powershell
+.\src\build.ps1 -Compiler 'C:\path\to\llvm-mingw\bin\clang++.exe'
+.\src\check.ps1 -Compiler 'C:\path\to\llvm-mingw\bin\clang++.exe'
+```
 
-仅构建桌面界面可用 **.\src\build.ps1 -ManagedOnly**；真实头控仍需本机采样 DLL 和兼容的后台。动效版通过本机离线 UI、渲染和 56 项控制自检，尚未在此次发布中复测真实耳机。
+只改 C# 可用 `-ManagedOnly`。离线自检不代表真实摄像头精度或耳机兼容性，实际效果以用户校准和 12 点精度测试为准。
 
-## 第三方声明
+## 旧版和第三方声明
 
-HeadPilot 不是 Apple 或 PodMotion 的官方产品。 **src/podmotion/** 含来自 PodMotion 的代码，适用原作者的 MIT 许可，详见 [LICENSE-PodMotion.txt](LICENSE-PodMotion.txt)。该声明不自动将 HeadPilot 其他代码置于 MIT 许可下。
+- [1.2.1 RadarFX Plus](https://github.com/sfevfs/HeadPilot/releases/tag/v1.2.1-radarfx-plus)：旧运行包、源码快照和展示仍可访问。
+- `src/podmotion/` 包含 PodMotion 代码，保留原作者 [MIT 许可](LICENSE-PodMotion.txt)。眼控组件采用 [MediaPipe](https://github.com/google-ai-edge/mediapipe)，保留其 [LICENSE](LICENSE-MediaPipe.txt) 和 [NOTICE](NOTICE-MediaPipe.txt)。这些许可不自动覆盖 HeadPilot 其余代码。
+- HeadPilot 不是 Apple、PodMotion 或 Google 的官方产品。

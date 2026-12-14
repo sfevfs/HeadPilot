@@ -15,9 +15,9 @@ using System.Threading;
 using Microsoft.Win32;
 using Path=System.IO.Path;
 
-[assembly:AssemblyTitle("HeadPilot · 头控鼠标")]
+[assembly:AssemblyTitle("HeadPilot 2.1 · 眼动与头控")]
 [assembly:AssemblyProduct("HeadPilot")]
-[assembly:AssemblyVersion("1.2.1.0")]
+[assembly:AssemblyVersion("2.1.0.0")]
 namespace HeadPilot {
 partial class Desktop {
     Controller control,practice;
@@ -37,7 +37,7 @@ partial class Desktop {
     public Window MainWindow{get{return win;}}
     public Desktop(bool preview){
         rendering=preview;
-        o=preview?new Options():Options.Load();
+        o=preview?new Options():Options.Load();InitStation();
         control=new Controller(o,real);
         var asm=Assembly.GetExecutingAssembly();
         using(var stream=asm.GetManifestResourceStream("Shell.xaml"))win=(Window)XamlReader.Load(stream);
@@ -72,26 +72,36 @@ partial class Desktop {
             if(!keys.Available)Note("F8 被其他程序占用。请释放快捷键后重新打开。",12000);
         };
         win.Loaded+=delegate{
-            sensor=new Sensor(o);timer.Interval=TimeSpan.FromMilliseconds(9);timer.Tick+=Tick;timer.Start();
+            OpenSensor();timer.Interval=TimeSpan.FromMilliseconds(9);timer.Tick+=Tick;timer.Start();
+            SystemEvents.DisplaySettingsChanged+=DisplayChanged;
             SystemEvents.SessionSwitch+=Session;
             SystemEvents.PowerModeChanged+=Power;
         };
         win.Closing+=delegate{Shutdown();};
-        win.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&(InPractice||control.Active||armedAt!=0)){Pause("已暂停");EndPractice();e.Handled=true;}};
+        win.PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape&&(InPractice||IsBusy||quickPending)){quickPending=false;Pause("已暂停");EndPractice();e.Handled=true;}};
+    }
+    void DisplayChanged(object sender,EventArgs e){
+        win.Dispatcher.BeginInvoke(new Action(delegate{
+            if(closing)return;
+            if(IsBusy || CameraOn || board!=null || cal!=null) {
+                ResetAll("显示器设置已改变。请在使用的屏幕上重新校准。");Page(current);
+            }
+        }));
     }
     void Session(object sender,SessionSwitchEventArgs e){
         if(e.Reason==SessionSwitchReason.SessionLock || e.Reason==SessionSwitchReason.ConsoleDisconnect || e.Reason==SessionSwitchReason.RemoteDisconnect)
-            win.Dispatcher.BeginInvoke(new Action(delegate{Pause("会话中断，已暂停");EndPractice();CancelCal();}));
+            win.Dispatcher.BeginInvoke(new Action(delegate{ResetAll("会话中断，已暂停");Page(current);}));
     }
     void Power(object sender,PowerModeChangedEventArgs e){
-        if(e.Mode==PowerModes.Suspend)win.Dispatcher.BeginInvoke(new Action(delegate{Pause("系统休眠，已暂停");EndPractice();CancelCal();}));
+        if(e.Mode==PowerModes.Suspend)win.Dispatcher.BeginInvoke(new Action(delegate{ResetAll("系统休眠，已暂停");Page(current);}));
     }
     public void Shutdown(){
         if(closing)return;
         closing=true;timer.Stop();
-        control.Stop("退出");
+        control.Stop("退出");StopEyes();CloseBoard();CloseCamera();
         EndPractice();CancelCal();
         if(keys!=null)keys.Dispose();
+        SystemEvents.DisplaySettingsChanged-=DisplayChanged;
         SystemEvents.SessionSwitch-=Session;SystemEvents.PowerModeChanged-=Power;
         if(sensor!=null)sensor.Dispose();
         if(dirty && !rendering)o.Save();
@@ -101,20 +111,29 @@ partial class Desktop {
         Pause("已暂停"); EndPractice();
         if(MessageBox.Show(win,"恢复默认灵敏度、手势和设备选项，并移除五点校准记录？","恢复默认设置",MessageBoxButton.OKCancel,
           MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
-        o=new Options();control=new Controller(o,real);Changed();Configure();Page(4);Note("已恢复默认值。设备名称下次打开生效。");
+        CloseCamera();o=new Options();sight.Strength=o.Steady;OpenSensor();control=new Controller(o,real);Changed();Configure();Page(4);Note("已恢复默认值。设备名称下次打开生效。");
     }
     void Note(string s,int ms=4600){message=s;messageTo=Sensor.Now+ms;refreshAt=0;}
     void Pause(string reason){
-        armedAt=0;control.Stop(reason);
+        armedAt=0;control.Stop(reason);control.Guide=null;mix=null;StopEyes();
         if(keys!=null)keys.Extra(false);
         if(!String.IsNullOrEmpty(reason))Note(reason);
     }
     void Toggle(){
         if(rendering||closing)return;
+        if(board!=null){CloseBoard();Note("已退出训练或测试，桌面保持暂停。");return;}
+        if(quickPending){quickPending=false;Note("已取消自动校准。");return;}
         if(cal!=null){CancelCal();Note("已退出校准，头控保持暂停");return;}
         if(InPractice){EndPractice();Note("已结束练习，再按 F8 开启头控");return;}
-        if(control.Active || armedAt!=0){Pause("已暂停，按 F8 恢复");return;}
+        if(IsBusy){Pause("已暂停，按 F8 恢复");return;}
         if(keys==null || !keys.Available){Note("无法注册 F8。请关闭占用 F8 的应用，再打开 HeadPilot。");return;}
+        if(o.Source!=0){
+            GetScreen();
+            if(!Fits(model)||!EyeOK){Note("请在当前屏幕完成眼动校准，并保持双眼可见。");return;}
+            if(o.Source==1){ArmEyes(Sensor.Now);return;}
+            if(!area.Contains(System.Windows.Forms.Cursor.Position)){Note("请把鼠标放到校准屏幕，再按 F8。");return;}
+        }
+        if(sensor==null){OpenSensor();if(sensor==null){Note("耳机组件未启动");return;}}
         live=sensor.Read();
         if(!Ready){Note(Advice());return;}
         stable=live.Angles;stableAt=Sensor.Now;armedAt=stableAt;
@@ -126,8 +145,10 @@ partial class Desktop {
         if(Math.Abs(d.R)>1.9 || Math.Abs(d.Y)>1.8 || Math.Abs(d.P)>1.8){stable=live.Angles;stableAt=now;return;}
         if(now-stableAt<520 || now-armedAt<650)return;
         if(o.Keys && !keys.Extra(true)){Pause("F9–F11 被占用，请关闭键盘辅助或者释放快捷键");return;}
+        if(o.Source==2 && (!EyeOK||!area.Contains(System.Windows.Forms.Cursor.Position))){Pause("请将光标放在校准屏幕，并保持双眼可见。");return;}
         if(!real.Begin(control,live.Angles,now)){Pause("请先松开鼠标按键，再按 F8");return;}
-        reference=live.Angles;armedAt=0;Note("头控已开启，随时按 F8 暂停");
+        if(o.Source==2){mix=new Mix(o,sight,true);control.Guide=mix.Map;}
+        reference=live.Angles;armedAt=0;Note(sourceNames[o.Source]+"已开启，F8 暂停");
     }
     void Zero(){
         if(!Ready){Note(Advice());return;}
@@ -135,6 +156,7 @@ partial class Desktop {
         Note("正视角已更新。按 F8 开启时也会重新取中心。");
     }
     string Advice(){
+        if(o.Source==1)return "独立眼控无需连接耳机。";
         if(live.status==1 || live.status==2)return "正在初始化，请戴好耳机并正视屏幕，保持稳定约 1 秒。";
         if(live.status==5 && (live.error==170||live.error==231||live.error==32))
             return "采样通道被占用。请停止原版 PodMotion 采样，这里会自动重试。";
@@ -147,7 +169,8 @@ partial class Desktop {
     void Tick(object sender,EventArgs args){
         if(closing)return;
         long t=Sensor.Now;
-        live=sensor.Read();
+        if(sensor!=null)live=sensor.Read();
+        VisionTick(t);
         bool good=live.Ready(t),fresh=live.sequence!=sequence;
         if(!good){
             if(control.Active||armedAt!=0)Pause("姿态信号中断，已暂停。重连后按 F8 开启。");
@@ -176,25 +199,25 @@ partial class Desktop {
         }
         sequence=live.sequence;
         if(dirty && t>=saveAt){dirty=false;if(!o.Save())Note("保存设置失败，请检查本地应用数据目录的写入权限。");}
-        int interval=good||InPractice?9:100;
+        int interval=good||InPractice||CameraOn||board!=null?9:100;
         if(timer.Interval.TotalMilliseconds!=interval)timer.Interval=TimeSpan.FromMilliseconds(interval);
-        if(t>=refreshAt){Refresh();refreshAt=t+(good||InPractice?56:350);}
+        if(t>=refreshAt){Refresh();refreshAt=t+(good||InPractice||CameraOn?56:350);}
     }
     static string Pct(int pct){return pct<0?"—":pct+"%";}
     void Refresh(){
         long t=Sensor.Now;
         if(rendering && live.status==3)live.sampleTime=t;
-        bool good=Ready,driving=control.Active;
-        string title="HeadPilot  ·  头控鼠标  —  "+(InPractice?"练习中":driving?"控制中  ·  F8 暂停":good?"已连接  ·  仅采样":live.status==5?"采样重试中":live.status==0?(String.IsNullOrEmpty(live.device)?"等待耳机":"已配对  ·  等待连接"):"正在连接");
+        bool good=Ready,driving=Driving;
+        string title="HeadPilot 2.1  ·  "+sourceNames[o.Source]+"  —  "+(board!=null?"训练或测试":InPractice?"练习中":driving?"控制中  ·  F8 暂停":o.Source==1?(CameraOn?"相机已开启":"相机已关闭"):good?"已连接  ·  仅采样":live.status==5?"采样重试中":live.status==0?(String.IsNullOrEmpty(live.device)?"等待耳机":"已配对  ·  等待连接"):"正在连接");
         if(keys!=null&&!keys.Available)title+="  ·  F8 被占用";
         if(win.Title!=title)win.Title=title;
         Pose p=good?live.Angles.Offset(reference):new Pose();
         if(o.ReverseRoll)p.R=-p.R;
-        bool arming=armedAt!=0;
-        Find<TextBlock>("ControlLabel").Text=InPractice?"结束练习":arming?"取消开启":driving?"暂停头控":"开启头控";
+        bool arming=armedAt!=0||armedEyes!=0;
+        Find<TextBlock>("ControlLabel").Text=InPractice?"结束练习":arming?"取消开启":driving?"暂停控制":"开启控制";
         Find<System.Windows.Shapes.Path>("PlayGlyph").Data=driving||arming||InPractice?pause:play;
         toggle.Background=B(driving||arming?"#E24140":primary);
-        toggle.IsEnabled=(keys==null||keys.Available||InPractice) && (good||InPractice);
+        toggle.IsEnabled=InPractice||driving||arming||((keys==null||keys.Available) && (o.Source==1?EyeOK:good&&(o.Source==0||EyeOK)));
         Find<Ellipse>("Led").Fill=B(good?"#26BC59":live.status==5?"#F18B13":"#A1ACD1");
         Find<TextBlock>("Link").Text=good?"已连接":live.status==0?"等待连接":live.status==5?"连接异常":"正在连接";
         Find<TextBlock>("Device").Text=String.IsNullOrWhiteSpace(live.device)?"AirPods":live.device;
@@ -202,10 +225,22 @@ partial class Desktop {
         string text=t<messageTo?message:InPractice?"练习模式，不操作桌面":arming?"请保持正视，按 F8 可取消":
             driving?"正在控制桌面   ·   "+control.State+"   ·   F8 暂停":!good?Advice():"只采样，不操作桌面。正视屏幕后按 F8 开启。";
         if(keys!=null&&!keys.Available && !InPractice)text="F8 已被占用，桌面控制已锁定。释放快捷键后重新打开。";
+        if(o.Source==1){
+            Find<TextBlock>("Device").Text="本机摄像头";
+            Find<TextBlock>("Link").Text=CameraOn?"相机使用中":"相机已关闭";
+            Find<TextBlock>("Hz").Text=CameraOn?sight.Hz.ToString("0.0")+" Hz  ·  "+ModelName:"手动开启";
+            Find<Ellipse>("Led").Fill=B(CameraOn?"#26BC59":"#A1ACD1");
+        }
+        if(o.Source!=0 && t>=messageTo && (keys==null||keys.Available)){
+            text=driving?"控制中  ·  "+(eye!=null?eye.State:!sight.Usable(t)?"仅耳机定位":control.Aiming?"瞄准锁定":mix!=null?mix.Phase:control.State)+"   ·   F8 暂停":
+                arming?"请注视中央，停稳后开启":!CameraOn?"相机默认关闭。请手动打开并校准。":quickPending?"双眼可见后会自动进入校准，F8 可取消。":
+                model==null?"请先校准或载入个人模型。":o.Source==2&&!good?"等待耳机连接。":"建议先做精度测试，再按 F8 开启控制。";
+        }
         Find<TextBlock>("Status").Text=text;
-        Find<TextBlock>("ModeLabel").Text=modes[o.Mode]+"  ·  "+(driving?(o.Gestures?"控制中":"仅移动"):InPractice?"练习中":"已暂停");
+        Find<TextBlock>("ModeLabel").Text=(o.Source==0?modes[o.Mode]:sourceNames[o.Source])+"  ·  "+(driving?(o.Gestures?"控制中":"仅移动"):InPractice?"练习中":"已暂停");
         if(calButton!=null)calButton.IsEnabled=zeroButton.IsEnabled=good;
-        if(current==0){
+        RefreshVision(t);
+        if(current==0&&o.Source!=1){
             scope.Update(p,good,driving&&control.Aiming);
             unitName.Text=Find<TextBlock>("Device").Text;
             readRate.Text=good?(live.rate>0?live.rate.ToString("0.0")+" Hz":"采样中"):"等待信号";
@@ -284,6 +319,7 @@ partial class Desktop {
     TextBlock direction,hint;
     Border progress;
     void StartCal(){
+        quickPending=false;
         if(!Ready||cal!=null){Note(Advice());return;}
         EndPractice();Pause("");points=new FivePoint();
         cal=new Window{Owner=win,Title="HeadPilot 五点校准",WindowStyle=WindowStyle.None,
@@ -331,7 +367,7 @@ partial class Desktop {
     public void Render(string dir){
         Directory.CreateDirectory(dir);
         var surface=Find<Grid>("Surface");
-        for(int n=0;n<5;n++){
+        for(int n=0;n<6;n++){
             Page(n);Snapshot(surface,dir,"page"+n,1120,766,1);
             if(n==0)Snapshot(surface,dir,"dashboard",1120,766,2);
             Snapshot(surface,dir,"compact"+n,802,703,1);
@@ -344,7 +380,18 @@ partial class Desktop {
                 scope.InvalidateVisual();Snapshot(surface,dir,"target",1120,766,1);
             }
         }
-        live=new Live();Page(0);Snapshot(surface,dir,"page5",1120,766,1);
+        live=new Live();Page(0);Snapshot(surface,dir,"offline",1140,822,1);
+        saved=new Personal{Date="示例",Samples=Enumerable.Range(0,48).Select(i=>new Observation()).ToList()};imported=true;
+        o.Source=1; Page(0); Snapshot(surface,dir,"eye",1140,822,1);Snapshot(surface,dir,"eye-narrow",802,700,1);
+        o.Source=2;Page(0);Snapshot(surface,dir,"fusion",1140,822,1);
+        Page(5);Snapshot(surface,dir,"training",1140,822,1);
+        var box=new System.Drawing.Rectangle(0,0,1280,720);
+        var example=new Lesson(null,true){Step=7};
+        var art=new PanelArt(box,false){Spot=example.Target,Title=example.Guide,Hint="8 / 16     正在采集，保持注视",Footer="自动记录  ·  Esc 或 F8 取消并保留原校准",Fraction=.68};
+        var demo=new Grid();demo.Children.Add(art);Snapshot(demo,dir,"calibration",1280,720,1);
+        art.Task=new Trial(box,100);art.Spot=new Point(.28,.25);art.Title="独立眼控     1 / 12     128 px";
+        art.Hint="注视停留或按空格确认";art.Footer="只移动虚拟光标    ·    Esc / F8 退出";art.DrawCursor=true;
+        art.InvalidateVisual();Snapshot(demo,dir,"precision",1280,720,1);
     }
     void Snapshot(Grid surface,string dir,string name,int w,int h,int scale){
         Fit(w);

@@ -99,6 +99,9 @@ sealed class WindowsMouse:ITarget {
         controller.Start(p,t,Screen.FromPoint(expected).Bounds,expected.X,expected.Y);
         return controller.Active;
     }
+    public bool BeginEyes(Rectangle area){
+        return GetCursorPos(out expected)&&area.Contains(expected)&&GetAsyncKeyState(1)>=0&&GetAsyncKeyState(2)>=0;
+    }
     public bool TakenOver() {
         Point pos;
         return !GetCursorPos(out pos) || Math.Abs(pos.X-expected.X)>3 || Math.Abs(pos.Y-expected.Y)>3;

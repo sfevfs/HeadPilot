@@ -18,13 +18,13 @@ namespace HeadPilot {
 partial class Desktop {
     const string primary="#0878F7", ink="#1B2029",muted="#646D7D",teal="#087E54",light="#E6F1FF";
     readonly string[] modes={"相对移动","绝对定位","速度模式"};
-    readonly string[] titles={"控制台","光标移动","手势映射","校准与练习","设备设置"};
+    readonly string[] titles={"控制台","光标移动","手势映射","校准与练习","设备设置","眼动与训练"};
     readonly string[] captions={
         "查看耳机姿态，随时切换鼠标控制。",
         "调整头部动作与光标移动之间的关系。",
         "侧倾后回正点击，保持侧倾拖动或滚动。",
         "先找准舒适的活动范围，再试试不同的动作。",
-        "管理耳机采样、输出和安全选项。"};
+        "管理耳机采样、输出和安全选项。","校准视线，比较三种模式的操作精度。"};
     readonly string[] names={"关闭","左键单击","右键单击","双击","中键单击","按住左键拖动","滚轮模式","暂停头控"};
     Options o;
     Window win;
@@ -89,24 +89,25 @@ partial class Desktop {
     void Page(int n){
         if(cal!=null)return;
         if(current==3 && n!=3)EndPractice();
-        current=n;Nav();
+        current=n;ClearEyeUI();Nav();
         Find<TextBlock>("Title").Text=titles[n];
         Find<TextBlock>("Subtitle").Text=captions[n];
         Find<TextBlock>("Subtitle").Visibility=n==0?Visibility.Collapsed:Visibility.Visible;
+        Find<Button>("TryNow").Content=o.Source==0?"前往练习":"精度测试";
         Find<Button>("TryNow").Visibility=n==0?Visibility.Visible:Visibility.Collapsed;
         Find<ScrollViewer>("Viewport").ScrollToTop();
         page.Children.Clear();scope=null;calButton=tryButton=zeroButton=null;
-        switch(n){case 0:Home();break;case 1:Movement();break;case 2:Gestures();break;case 3:PracticePage();break;case 4:Devices();break;}
+        switch(n){case 0:Home();break;case 1:Movement();break;case 2:Gestures();break;case 3:PracticePage();break;case 4:Devices();break;case 5:EyeLab();break;}
         AdjustHeight(win.ActualHeight>0?win.ActualHeight:win.Height);
         Refresh();
     }
     void AdjustHeight(double h){
         if(scope==null)return;
-        if(current==0)scope.Height=Math.Max(219,Math.Min(310,h-479));
+        if(current==0)scope.Height=Math.Max(219,Math.Min(310,h-541));
         else if(current==3)scope.Height=Math.Max(270,Math.Min(428,h-415));
     }
     void Changed(){
-        if(control.Active || armedAt!=0)Pause("设置已更改，按 F8 重新开启");
+        if(IsBusy)Pause("设置已更改，按 F8 重新开启");
         dirty=true;saveAt=Sensor.Now+450;
         if(practice!=null && practice.Active)EndPractice();
     }
@@ -129,6 +130,8 @@ partial class Desktop {
     }
     static TextBlock Centered(TextBlock t){t.HorizontalAlignment=HorizontalAlignment.Center;return t;}
     void Home(){
+        page.Children.Add(Margin(SourceBar(),0,0,0,15));
+        if(o.Source!=0){EyeHome();if(o.Source==1)return;}
         scope=new Scope{Height=256};
         readRate=Number("—",13,"#EEFAFF");
         rateLight=new Ellipse{Width=7,Height=7,Fill=B("#8394AA"),VerticalAlignment=VerticalAlignment.Center};
@@ -174,6 +177,7 @@ partial class Desktop {
         values.VerticalAlignment=VerticalAlignment.Center;panel.Children.Add(values);
         var right=Card(panel,20);
         page.Children.Add(Pair(left,right,1.5,18));
+        if(o.Source==2)return;
         var cells=new UniformGrid{Columns=2};
         string[] actions={"左右转头","抬头或低头","左倾回正","右倾回正","连续左倾两次","左倾保持","右倾保持","F8"};
         string[] mapped={"左右移动","上下移动",names[(int)o.Left],names[(int)o.Right],names[(int)o.Twice],names[(int)o.LongLeft],names[(int)o.LongRight],"暂停或恢复"};
@@ -270,6 +274,7 @@ partial class Desktop {
         return String.Format("左 {0:0.0}°     右 {1:0.0}°     上 {2:0.0}°     下 {3:0.0}°",o.West,o.East,o.North,o.South);
     }
     void PracticePage(){
+        page.Children.Add(Margin(Card(Ends(Tx("三种模式使用同一组目标，测试不会操作桌面。",13,muted),Btn("全屏精度测试",StartTrial)),14),0,0,0,12));
         calLabel=Tx(RangeLabel(),13,muted);
         calButton=Btn("五点校准",StartCal,true);zeroButton=Btn("设为正视",Zero);
         page.Children.Add(Card(Ends(Stack(Heading(o.Calibrated?"已校准活动范围":"默认活动范围",cross,"#10B58C"),
@@ -305,7 +310,7 @@ partial class Desktop {
             Tx("连接详情",15,ink,true),Margin(connection,0,8),Margin(diag,0,10),
             Margin(Tx("连接失败时，先停止原版 PodMotion 的采样。戴好耳机，保持正视，等待自动重试。",12,muted),0,13));
         page.Children.Add(Pair(Card(a),Card(b)));
-        page.Children.Add(Margin(Card(Ends(Row(Margin(new Image{Width=42,Height=42,Source=win.Icon},0,0,13),Stack(Tx("HeadPilot  1.2.1",15,ink,true),
+        page.Children.Add(Margin(Card(Ends(Row(Margin(new Image{Width=42,Height=42,Source=win.Icon},0,0,13),Stack(Tx("HeadPilot  2.1",15,ink,true),
             Margin(Tx("采样核心来自 PodMotion 0.3.3  ·  MIT 许可",12,muted),0,4))),Btn("恢复默认设置",Reset)),16),0,14));
     }
 }
