@@ -23,7 +23,7 @@ public class Options {
     public string Device="";
     public bool Calibrated;
     public double West=16, East=16, North=10, South=10;
-    public static string Home { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HeadPilot21"); } }
+    public static string Home { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"HeadPilot21-GazeLab"); } }
     static readonly XmlSerializer xml=new XmlSerializer(typeof(Options));
     public static Options Load() {
         try {

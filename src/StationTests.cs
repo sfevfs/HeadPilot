@@ -96,7 +96,7 @@ partial class Tests {
         for(int i=0;i<120;i++)l.Tick(f,9000+i*30);
         Verify(l.Step==0,"stale and duplicate frames excluded");
         var quick=Collect(null,true);
-        Verify(quick.Rows.Count==16&&quick.Rows.Select(a=>a.X).Distinct().Count()==4&&quick.Rows.Select(a=>a.Y).Distinct().Count()==4,"16 fixation full-area scan");
+        Verify(quick.Rows.Count==16&&quick.Rows.Any(a=>a.X==.5&&a.Y==.5)&&quick.Rows.Count(a=>Personal.Zone(a.X,a.Y)==2)==4,"16 fixation full-area scan");
         var q=Personal.Train(quick.Rows,0,"A",1920,1080,true);
         Point point;
         Verify(q!=null&&q.Predict(SampleFeature(.86,.18,0),out point)&&(point-new Point(.86,.18)).Length<.065,"quick screen regression");

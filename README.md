@@ -2,9 +2,16 @@
 
 HeadPilot 是 Windows x64 上的免手鼠标工具。可以用摄像头估计屏幕注视点，也可以用兼容 AirPods 的头部姿态移动光标；两种信号可以协同工作。
 
-[下载 Windows x64 运行包](https://github.com/sfevfs/HeadPilot/releases/tag/v2.1.0) · [中文使用说明](docs/guide-2.1.md) · [改动与验证](docs/validation-2.1.md)
+[定位优化测试版下载（Releases）](https://github.com/sfevfs/HeadPilot/releases) · [定位测试说明](docs/gazelab-2.1.1.md) · [原 2.1 稳定版下载](https://github.com/sfevfs/HeadPilot/releases/tag/v2.1.0) · [原版使用说明](docs/guide-2.1.md) · [验证记录](docs/validation-2.1.md)
 
 ![HeadPilot 2.1 控制台：耳机头控、独立眼控和眼耳协同](docs/headpilot-2.1.png)
+
+## 2.1.1 GazeLab 定位优化（测试版）
+
+- 校准含真实屏幕中心，外围及四角采样更靠近边界；三轮训练增加可选眼动与头姿交互项和区域加权。
+- 分区留出验证与防退化选模；测试结果单独报告中央、边缘、四角误差。
+- 使用独立本机个人数据目录，只读兼容原版模型，不改写原版配置；相机和真实鼠标默认关闭。
+- 110 项离线自检及 6 页界面、3 种模式测试通过；合成数据改善不代表真实摄像头精度。建议先做三轮校准和 12 点测试。
 
 ## 上手
 

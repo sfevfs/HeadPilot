@@ -208,7 +208,7 @@ partial class Desktop {
         long t=Sensor.Now;
         if(rendering && live.status==3)live.sampleTime=t;
         bool good=Ready,driving=Driving;
-        string title="HeadPilot 2.1  ·  "+sourceNames[o.Source]+"  —  "+(board!=null?"训练或测试":InPractice?"练习中":driving?"控制中  ·  F8 暂停":o.Source==1?(CameraOn?"相机已开启":"相机已关闭"):good?"已连接  ·  仅采样":live.status==5?"采样重试中":live.status==0?(String.IsNullOrEmpty(live.device)?"等待耳机":"已配对  ·  等待连接"):"正在连接");
+        string title="HeadPilot 2.1 定位测试版  ·  "+sourceNames[o.Source]+"  —  "+(board!=null?"训练或测试":InPractice?"练习中":driving?"控制中  ·  F8 暂停":o.Source==1?(CameraOn?"相机已开启":"相机已关闭"):good?"已连接  ·  仅采样":live.status==5?"采样重试中":live.status==0?(String.IsNullOrEmpty(live.device)?"等待耳机":"已配对  ·  等待连接"):"正在连接");
         if(keys!=null&&!keys.Available)title+="  ·  F8 被占用";
         if(win.Title!=title)win.Title=title;
         Pose p=good?live.Angles.Offset(reference):new Pose();

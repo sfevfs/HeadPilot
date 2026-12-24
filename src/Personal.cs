@@ -12,9 +12,10 @@ public sealed class Observation {
     public double X,Y;
 }
 public sealed class Personal {
-    public int Version=3,Camera,Width,Height,Inputs;
+    public int Version=4,Camera,Width,Height,Inputs;
     public string Screen,Date;
-    public bool Quadratic;
+    public bool Quadratic,Coupled;
+    public double CenterError,EdgeError,CornerError;
     [XmlIgnore] public double[] Baseline;
     [XmlIgnore] public Vector Shift;
     public static Personal Import(string path){
@@ -34,8 +35,8 @@ public sealed class Personal {
         try{
             using(var r=XmlReader.Create(file,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,MaxCharactersInDocument=900000})){
                 var m=(Personal)serializer.Deserialize(r);
-                if((m.Version!=2 && m.Version!=3) || m.Inputs<6 || m.Inputs>10 || m.Center.Length!=m.Inputs||m.Scale.Length!=m.Inputs||
-                   m.H.Length!=m.Inputs+(m.Quadratic?4:1)||m.V.Length!=m.H.Length||m.Samples.Count<48||m.Samples.Count>120||
+                if((m.Version!=2 && m.Version!=3 && m.Version!=4) || m.Inputs<6 || m.Inputs>10 || m.Center.Length!=m.Inputs||m.Scale.Length!=m.Inputs||
+                   (m.Coupled&&(!m.Quadratic||m.Version<4))||m.H.Length!=m.Inputs+(m.Quadratic?4:1)+(m.Coupled?2:0)||m.V.Length!=m.H.Length||m.Samples.Count<48||m.Samples.Count>120||
                    !Finite(m.MedianError)||!Finite(m.P90)||m.Samples.Any(a=>!TargetOK(a)||a.F.Length!=10||a.F.Any(x=>!Finite(x)))||
                    m.Scale.Any(x=>!(x>1e-8))||m.H.Concat(m.V).Concat(m.Scale).Concat(m.Center).Any(x=>!Finite(x)))return null;
                 return m;
@@ -62,15 +63,22 @@ public sealed class Personal {
         return nonlinear&&i>=2&&i<8 ? 1.5*Math.Tanh(z/1.5) : z;
     }
     public bool Predict(double[] f,out Point result){
+        Point raw;
+        bool ok=PredictRaw(f,out raw);
+        result=ok?new Point(Clamp(raw.X),Clamp(raw.Y)):new Point();
+        return ok;
+    }
+    internal bool PredictRaw(double[] f,out Point result){
         result=new Point();
         if(f==null||f.Length<Inputs)return false;
         double x=H[0]+Shift.X,y=V[0]+Shift.Y;
-        double a=0,b=0;
+        double a=0,b=0,yaw=0,pitch=0;
         for(int i=0;i<Inputs;i++){
             double z=(f[i]-Center[i]-(Baseline==null?0:Baseline[i]))/Scale[i];
             if(i==0)a=z;if(i==1)b=z;
             if(!Finite(z)||Math.Abs(z)>7)return false;
             z=PoseFeature(i,z,Quadratic);
+            if(i==2)yaw=z;if(i==3)pitch=z;
             x+=z*H[i+1];y+=z*V[i+1];
         }
         if(Quadratic){
@@ -79,7 +87,12 @@ public sealed class Personal {
             x+=.4*(H[i]*a*a+H[i+1]*a*b+H[i+2]*b*b);
             y+=.4*(V[i]*a*a+V[i+1]*a*b+V[i+2]*b*b);
         }
-        result=new Point(Clamp(x),Clamp(y));
+        if(Coupled){
+            int i=Inputs+4;
+            double u=.4*BoundIris(a)*yaw,v=.4*BoundIris(b)*pitch;
+            x+=H[i]*u+H[i+1]*v;y+=V[i]*u+V[i+1]*v;
+        }
+        result=new Point(x,y);
         return Finite(x)&&Finite(y)&&x>=-.25&&x<=1.25&&y>=-.25&&y<=1.25;
     }
     static double Middle(double a,double b,double c){return Math.Max(Math.Min(a,b),Math.Min(Math.Max(a,b),c));}
@@ -103,8 +116,17 @@ public sealed class Personal {
         next.Shift=bias;return next;
     }
     // Two standardized ridge regressions. The intercept is not regularized.
-    static Personal Fit(List<Observation> rows,int n,double lambda,bool quad){
-        var m=new Personal{Inputs=n,Quadratic=quad,Center=new double[n],Scale=new double[n],H=new double[n+(quad?4:1)],V=new double[n+(quad?4:1)]};
+    static double BoundIris(double a){return Math.Max(-3,Math.Min(3,a));}
+    internal static int Zone(double x,double y){
+        bool h=x<.18||x>.82,v=y<.18||y>.82;
+        return h&&v?2:h||v?1:0;
+    }
+    static double Weight(Observation a,bool regional){
+        return regional?new[]{1.35,1.20,1.55}[Zone(a.X,a.Y)]:1;
+    }
+    static Personal Fit(List<Observation> rows,int n,double lambda,bool quad,bool coupled,bool regional){
+        int cols=n+(quad?4:1)+(coupled?2:0);
+        var m=new Personal{Inputs=n,Quadratic=quad,Coupled=coupled,Center=new double[n],Scale=new double[n],H=new double[cols],V=new double[cols]};
         double[] floor={.010,.009,.018,.016,.025,.025,.015,.022,.009,.014};
         if(quad){floor[4]=.0075;floor[5]=.012;floor[6]=floor[7]=.007;}
         for(int i=0;i<n;i++){
@@ -116,13 +138,16 @@ public sealed class Personal {
         foreach(var row in rows){
             double[] u=new double[n+1];u[0]=1;
             for(int i=1;i<=m.Inputs;i++)u[i]=PoseFeature(i-1,(row.F[i-1]-m.Center[i-1])/m.Scale[i-1],quad);
-            if(quad){u[n-2]=.4*u[1]*u[1];u[n-1]=.4*u[1]*u[2];u[n]=.4*u[2]*u[2];}
+            int j0=m.Inputs+1;
+            if(quad){u[j0]=.4*u[1]*u[1];u[j0+1]=.4*u[1]*u[2];u[j0+2]=.4*u[2]*u[2];}
+            if(coupled){u[j0+3]=.4*BoundIris(u[1])*u[3];u[j0+4]=.4*BoundIris(u[2])*u[4];}
+            double weight=Weight(row,regional);
             for(int i=0;i<=n;i++){
-                for(int j=0;j<=n;j++)A[i,j]+=u[i]*u[j];
-                A[i,n+1]+=u[i]*row.X;A[i,n+2]+=u[i]*row.Y;
+                for(int j=0;j<=n;j++)A[i,j]+=weight*u[i]*u[j];
+                A[i,n+1]+=weight*u[i]*row.X;A[i,n+2]+=weight*u[i]*row.Y;
             }
         }
-        for(int i=1;i<=n;i++)A[i,i]+=lambda;
+        for(int i=1;i<=n;i++)A[i,i]+=lambda*(coupled&&i>m.Inputs+3?2:1);
         for(int i=0;i<=n;i++){
             double div=A[i,i];if(div<1e-9)throw new InvalidDataException("样本不足");
             for(int j=i;j<=n+2;j++)A[i,j]/=div;
@@ -133,29 +158,41 @@ public sealed class Personal {
         for(int i=0;i<=n;i++){m.H[i]=A[i,n+1];m.V[i]=A[i,n+2];}
         return m;
     }
+    internal static double RegionalScore(Personal p){
+        return .35*p.CenterError+.25*p.EdgeError+.30*p.CornerError+.25*p.P90+.10*p.MedianError;
+    }
+    internal static bool NoRegionalRegression(Personal p,Personal b){
+        return p.CenterError<=b.CenterError+Math.Max(4,b.CenterError*.05)&&p.EdgeError<=b.EdgeError+Math.Max(4,b.EdgeError*.05)&&
+            p.CornerError<=b.CornerError+Math.Max(4,b.CornerError*.05)&&p.P90<=b.P90+Math.Max(5,b.P90*.06);
+    }
     // Each row is an entire fixation, never split adjacent camera frames.
     public static Personal Train(List<Observation> rows,int camera,string display,int w,int h,bool quick=false){
         if(rows==null||w<2||h<2||rows.Count<(quick?16:48)||rows.Any(x=>!TargetOK(x)||x.F==null||x.F.Length!=10||x.F.Any(y=>!Finite(y))))return null;
         var input=rows.Take(48).Concat(rows.Skip(48+Math.Max(0,rows.Count-120))).ToList();
         if(input.Max(a=>a.X)-input.Min(a=>a.X)<.6||input.Max(a=>a.Y)-input.Min(a=>a.Y)<.6)return null;
-        double best=double.MaxValue;Personal result=null;
+        double best=double.MaxValue;Personal result=null,baseline=null;
+        var choices=new List<Personal>();
         // Hold out complete rounds (including a separate 9-point top-up), not adjacent frames.
         Func<int,int> fold=i=>quick?(i+i/4)%4:i<48?i/16:3+(i-48)/9;
         int folds=fold(input.Count-1)+1;if(quick)folds=4;
         foreach(bool quad in new[]{false,true})
-        foreach(int n in (quick?new[]{6,8}:new[]{6,8,10}))foreach(double lambda in new[]{.3,1.5,4.0}){
+        foreach(int n in (quick?new[]{6,8}:new[]{6,8,10}))foreach(double lambda in new[]{.3,1.5,4.0})
+        foreach(bool coupled in (!quick&&quad&&n<=8?new[]{false,true}:new[]{false}))
+        foreach(bool regional in new[]{false,true}){
             if(quad&&quick&&n>6)continue;
             var errors=new List<double>();
             var perTarget=new Dictionary<Observation,double>();
             double eX=0,eY=0,baseX=0,baseY=0;
+            var zoneSum=new double[3];var zoneCount=new int[3];
             for(int k=0;k<folds;k++){
-                var m=Fit(input.Where((a,i)=>fold(i)!=k).ToList(),n,lambda,quad);
+                var m=Fit(input.Where((a,i)=>fold(i)!=k).ToList(),n,lambda,quad,coupled,regional);
                 foreach(var row in input.Where((a,i)=>fold(i)==k)){
                     Point p;
-                    bool valid=m.Predict(row.F,out p);
+                    bool valid=m.PredictRaw(row.F,out p);
                     double dx=valid?row.X-p.X:.5,dy=valid?row.Y-p.Y:.5;
                     errors.Add(valid?Math.Sqrt(dx*dx*w*w+dy*dy*h*h):Math.Max(w,h));
                     perTarget[row]=errors[errors.Count-1];
+                    int z=Zone(row.X,row.Y);zoneSum[z]+=perTarget[row];zoneCount[z]++;
                     eX+=dx*dx;eY+=dy*dy;
                     baseX+=(row.X-.5)*(row.X-.5);baseY+=(row.Y-.5)*(row.Y-.5);
                 }
@@ -166,10 +203,19 @@ public sealed class Personal {
             // Eyelid opening changes with light and fatigue. Prefer iris + pose
             // unless eyelid inputs materially improve held-out predictions.
             double score=(.45*med+.35*p90+.55*errors.Average())*(n==10?1.12:1);
-            if(score<best){
-                best=score;result=Fit(input,n,lambda,quad);
-                result.MedianError=med;result.P90=p90;result.Validation=perTarget;
-            }
+            var candidate=Fit(input,n,lambda,quad,coupled,regional);
+            candidate.MedianError=med;candidate.P90=p90;candidate.Validation=perTarget;
+            candidate.CenterError=zoneCount[0]==0?med:zoneSum[0]/zoneCount[0];
+            candidate.EdgeError=zoneCount[1]==0?med:zoneSum[1]/zoneCount[1];
+            candidate.CornerError=zoneCount[2]==0?med:zoneSum[2]/zoneCount[2];
+            choices.Add(candidate);
+            if(!regional&&!coupled&&score<best){best=score;baseline=candidate;}
+        }
+        if(baseline==null)return null;
+        result=baseline;
+        foreach(var candidate in choices){
+            if(!NoRegionalRegression(candidate,baseline))continue;
+            if(RegionalScore(candidate)<RegionalScore(result)*.99)result=candidate;
         }
         if(result==null || result.MedianError>Math.Min(w,h)*.25||result.P90>Math.Min(w,h)*.53)return null;
         result.Screen=display;result.Camera=camera;result.Width=w;result.Height=h;
@@ -213,7 +259,9 @@ sealed class Lesson {
         if(Align)return Step==0?new Point(.5,.5):Step==1?new Point(.23,.32):new Point(.77,.68);
         int id=Refine?new[]{4,0,8,6,2,1,7,3,5}[Step]:Order[(Step%16+5*(Step/16))%16];
         int n=Refine?3:4;
-        return new Point(.075+.85*(id%n)/(n-1),.085+.83*(id/n)/(n-1));
+        if(!Refine && id==5)return new Point(.5,.5);
+        if(Refine)return new Point(.025+.95*(id%n)/(n-1),.04+.92*(id/n)/(n-1));
+        return new Point(.038+.924*(id%n)/(n-1),.055+.89*(id/n)/(n-1));
     }}
     long entered,first,prior;
     readonly List<double[]> buffer=new List<double[]>();

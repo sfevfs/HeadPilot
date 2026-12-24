@@ -88,6 +88,10 @@ partial class Desktop {
         sight.Strength=o.Steady;
         saved=Personal.Read(Personal.FileName);
         if(saved==null){
+            var original=Path.Combine(Path.GetDirectoryName(Options.Home),"HeadPilot21","gaze-v21.xml");
+            saved=Personal.Import(original);imported=saved!=null;
+        }
+        if(saved==null){
             var path=Path.Combine(Path.GetDirectoryName(Options.Home),"HeadPilot2","gaze-v2.xml");
             saved=Personal.Import(path);imported=saved!=null;
         }
@@ -221,13 +225,13 @@ partial class Desktop {
                 var fitted=Personal.Train(list,o.Camera,screenId,area.Width,area.Height,one);
                 if(lesson.Retry(fitted)){a.Title=lesson.Guide;a.Spot=lesson.Target;a.Hint=lesson.Hint;a.Fraction=0;a.InvalidateVisual();return;}
                 var prior=lesson.Initial;
-                if(prior!=null&&(fitted==null||fitted.MedianError+.5*fitted.P90>prior.MedianError+.5*prior.P90))fitted=prior;
+                if(prior!=null&&(fitted==null||!Personal.NoRegionalRegression(fitted,prior)||Personal.RegionalScore(fitted)>Personal.RegionalScore(prior)))fitted=prior;
                 CloseBoard();
                 string msg;
                 if(fitted==null)msg="误差太大，未替换旧校准。请改善正面光线，再看一遍圆点。";
                 else if(refine&&saved!=null&&fitted.MedianError>saved.MedianError*1.2+5)msg="补充样本使误差增大，已保留原个人模型。";
                 else{
-                    model=fitted;sight.Reset();msg=(one?"本次校准完成":"已训练个人模型")+"，交叉验证中位误差 "+fitted.MedianError.ToString("0")+" px。"+(fitted.MedianError>Math.Min(area.Width,area.Height)*.085?"误差偏大，建议重测或先用协同模式。":"建议先测试。");
+                    model=fitted;sight.Reset();msg=(one?"本次校准完成":"已训练个人模型")+"，留出验证：中央 "+fitted.CenterError.ToString("0")+" / 边缘 "+fitted.EdgeError.ToString("0")+" / 四角 "+fitted.CornerError.ToString("0")+" px。"+(fitted.MedianError>Math.Min(area.Width,area.Height)*.085?"误差偏大，建议重测或先用协同模式。":"建议先测试。");
                     if(!one){if(fitted.Save(Personal.FileName)){saved=fitted;imported=false;}else msg="保存失败，本次仍可使用。";}
                 }
                 Page(5);Note(msg,14000);return;

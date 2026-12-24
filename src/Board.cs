@@ -19,14 +19,16 @@ sealed class Trial:ITarget {
     public Point Goal;
     public bool Complete {get{return Total>=12;}}
     public string LastResult="";
-    double sum,seconds,jitter;
+    double sum,jitter;
+    readonly double[] regionSum=new double[3];
+    readonly int[] regionCount=new int[3];
     readonly Queue<Point> trace=new Queue<Point>();
     public Trial(RectI area,long now){
         Area=area;X=area.Width/2;Y=area.Height/2;Begin=now;Last=now;Next();
     }
     void Next(){
-        double[] x={.23,.77,.70,.29,.49,.87,.14,.18,.79,.36,.66,.49};
-        double[] y={.27,.68,.33,.61,.21,.51,.45,.74,.23,.35,.74,.56};
+        double[] x={.47,.943,.034,.60,.953,.07,.53,.962,.056,.35,.56,.48};
+        double[] y={.44,.072,.929,.956,.461,.073,.54,.939,.52,.40,.648,.05};
         if(!Complete){Goal=new Point(x[Total]*Area.Width,y[Total]*Area.Height);
             Radius=new double[]{64,40,24}[Total%3];}
         trace.Clear();
@@ -45,7 +47,9 @@ sealed class Trial:ITarget {
         if(Complete||now-Last<480)return;
         double error=(new Point(X,Y)-Goal).Length;
         if(error<=Radius)Hits++;
-        sum+=error;seconds+=(now-Last)*.001;
+        int z=Personal.Zone(Goal.X/Area.Width,Goal.Y/Area.Height);
+        regionSum[z]+=error;regionCount[z]++;
+        sum+=error;
         if(trace.Count>1){
             double a=trace.Average(v=>v.X),b=trace.Average(v=>v.Y);
             jitter+=Math.Sqrt(trace.Average(v=>(v.X-a)*(v.X-a)+(v.Y-b)*(v.Y-b)));
@@ -53,7 +57,8 @@ sealed class Trial:ITarget {
         LastResult=(error<=Radius?"命中":"偏离")+"  "+error.ToString("0")+" px";
         Total++;Last=now;Next();
     }
-    public string Summary(){return String.Format("{0}/12 命中  ·  平均误差 {1:0} px  ·  抖动 {2:0.0} px  ·  {3:0.0} 秒/次",Hits,sum/12,jitter/12,seconds/12);}
+    string Region(int z){return regionCount[z]==0?"—":(regionSum[z]/regionCount[z]).ToString("0");}
+    public string Summary(){return String.Format("{0}/12 命中  ·  平均 {1:0} px  ·  抖动 {2:0.0} px  ·  中央/边缘/四角 {3}/{4}/{5} px",Hits,sum/12,jitter/12,Region(0),Region(1),Region(2));}
 }
 sealed class FullView : Window {
     [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr handle,IntPtr z,int x,int y,int w,int h,uint flags);
